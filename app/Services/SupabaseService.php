@@ -14,11 +14,11 @@ class SupabaseService
 	public function __construct()
 	{
 		$this->client = new Client();
-		$this->url = "https://xszdnqlritwdtczttnkz.supabase.co";
+		$this->url = "project_url";
 
-		$this->serviceKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhzemRucWxyaXR3ZHRjenR0bmt6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc1NTE3MTc2MCwiZXhwIjoyMDcwNzQ3NzYwfQ.gmRmpIJSb_Jfno0vhFOU7ahYwpZlJ-pREa9Mhi_Z1TU";
+		$this->serviceKey = "service_role_key";
 
-		$this->bucket = "events-images";
+		$this->bucket = "bucket_name";
 	}
 
 	// Upload image to Supabase Storage

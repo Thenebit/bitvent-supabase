@@ -23,7 +23,7 @@
         </label>
 
         <label>
-            <input class="input" type="file" id="image_url" name="image_url" accept="image/*" required>
+            <input class="input" type="file" id="event_image" name="event_image" accept="image/*" required>
             <span>Event Image</span>
         </label>
 

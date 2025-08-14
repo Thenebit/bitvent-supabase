@@ -7,41 +7,15 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Http;
+use App\Services\SupabaseService;
 
 class EventController extends Controller
 {
-	public function index()
+	public function index(SupabaseService $supabase)
 	{
-		$firebaseUrl = "https://firestore.googleapis.com/v1/projects/project_id/databases/(default)/documents/events";
+		$events = $supabase->getAllEvents();
 
-		$response = Http::get($firebaseUrl);
-
-		$events = [];
-
-		if ($response->successful()) {
-			$documents = $response->json('documents');
-
-			if ($documents) {
-				foreach ($documents as $doc) {
-					$fields = $doc['fields'];
-					$events[] = [
-						'id' => basename($doc['name']),
-
-						'event_name' => $fields['event_name']['stringValue'] ?? '',
-
-						'event_start_date' => $fields['event_start_date']['stringValue'] ?? '',
-
-						'event_end_date' => $fields['event_end_date']['stringValue'] ?? '',
-
-						'image_url' => $fields['image_url']['stringValue'] ?? '',
-
-						'event_description' => $fields['event_description']['stringValue'] ?? '',
-					];
-				}
-
-				return view('bitpages.index', compact('events'));
-			}
-		}
+		return view('bitpages.index', compact('events'));
 	}
 
 	public function create()
@@ -49,93 +23,56 @@ class EventController extends Controller
 		return view('bitpages.create');
 	}
 
-	public function store(Request $request)
+	public function store(Request $request, SupabaseService $supabase)
 	{
-		// validate all inputs
-		$validator = Validator::make($request->all(), [
-			'event_name' => 'required|string|max:255',
-			'event_start_date' => 'required|date|after_or_equal:today',
-			'event_end_date' => 'required|date|after:event_start_date',
-			'image_url' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048',
-			'event_description' => 'required|string',
+		$request->validate([
+			'event_name' => 'required',
+			'event_start_date' => 'required|date',
+			'event_end_date' => 'required|date',
+			'event_description' => 'required',
+			'event_image' => 'required|image|max:2048',
 		]);
 
-		// upload image to public folder
-		$imagePath = $request->file('image_url')->store('events', 'public');
-		$imageUrl = asset("storage/{$imagePath}");
+		// Upload image
+		$file = $request->file('event_image');
+		$fileName = time() . '_' . $file->getClientOriginalName();
+		$supabase->uploadImage($file->getPathname(), $fileName);
 
-		$firebaseUrl = "https://firestore.googleapis.com/v1/projects/project_id/databases/(default)/documents/events";
+		// Generate public URL for the uploaded image
+		$publicUrl = $supabase->getPublicUrl($fileName);
 
-		// create event
-		$eventData = [
-			'fields' => [
-				'event_name' => ['stringValue' => $request->event_name],
-				'event_start_date' => ['stringValue' => $request->event_start_date],
-				'event_end_date' => ['stringValue' => $request->event_end_date],
-				'image_url' => ['stringValue' => $imageUrl],
-				'event_description' => ['stringValue' => $request->event_description],
-			]
-		];
+		// Save event in Supabase DB
+		$supabase->createEvent([
+			'event_name' => $request->event_name,
+			'event_start_date' => $request->event_start_date,
+			'event_end_date' => $request->event_end_date,
+			'event_image' => $publicUrl,
+			'event_description' => $request->event_description,
+		]);
 
-		// send to firebase
-		$response = Http::post($firebaseUrl, $eventData);
-
-		if ($response->successful()) {
-			return redirect()->route('event.index')->with('success', 'Event created successfully!');
-
-		} else {
-
-			logger()->error('Firestore Error: ' . $response->body());
-
-			logger()->info('Status: ' . $response->status());
-
-
-			return redirect()->back()->with('error', 'Failed to create event.');
-		}
-
+		return redirect()->route('event.index')->with('success', 'Event created successfully!');
 	}
 
-	public function dashboard()
+	public function dashboard(SupabaseService $supabase)
 	{
-		$url = "https://firestore.googleapis.com/v1/projects/project_id/databases/(default)/documents/events";
+		$unstruct_events = $supabase->getAllEvents();
 
-		$response = Http::get($url);
-
-		$events = collect();
-
-		if ($response->successful()) {
-			$documents = $response->json('documents');
-
-			if ($documents) {
-				foreach ($documents as $doc) {
-					$fields = $doc['fields'];
-
-					$event = (object) [
-						'event_name' => $fields['event_name']['stringValue'] ?? '',
-						'event_start_date' => $fields['event_start_date']['stringValue'] ?? null,
-						'event_end_date' => $fields['event_end_date']['stringValue'] ?? null,
-						'event_description' => $fields['event_description']['stringValue'] ?? '',
-					];
-
-					$events->push($event);
-				}
-			}
-		}
+		$events = collect($unstruct_events);
 
 		$totalEvents = $events->count();
 
 		$activeEvents = $events->filter(function ($event) {
-			$start = Carbon::parse($event->event_start_date);
-			$end = Carbon::parse($event->event_end_date);
+			$start = Carbon::parse($event['event_start_date']);
+			$end = Carbon::parse($event['event_end_date']);
 			return Carbon::now()->between($start, $end) || $start->isToday();
 		})->count();
 
 		$pendingEvents = $events->filter(function ($event) {
-			return Carbon::parse($event->event_start_date)->isFuture();
+			return Carbon::parse($event['event_start_date'])->isFuture();
 		})->count();
 
 		$pastEvents = $events->filter(function ($event) {
-			return Carbon::parse($event->event_end_date)->isPast();
+			return Carbon::parse($event['event_end_date'])->isPast();
 		})->count();
 
 		return view('bitpages.home', compact(
@@ -147,114 +84,76 @@ class EventController extends Controller
 		));
 	}
 
-	public function show($id)
+	public function show($id, SupabaseService $supabase)
 	{
-		$firebaseUrl = "https://firestore.googleapis.com/v1/projects/project_id/databases/(default)/documents/events/{$id}";
+		$event = $supabase->getEventById($id);
 
-		$response = Http::get($firebaseUrl);
-
-		if ($response->successful()) {
-			$document = $response->json();
-
-			$event = [
-				'id' => $id,
-				'event_name' => $document['fields']['event_name']['stringValue'] ?? '',
-
-				'event_start_date' => $document['fields']['event_start_date']['stringValue'] ?? '',
-
-				'event_end_date' => $document['fields']['event_end_date']['stringValue'] ?? '',
-
-				'image_url' => $document['fields']['image_url']['stringValue'] ?? '',
-
-				'event_description' => $document['fields']['event_description']['stringValue'] ?? '',
-			];
-
+		if ($event) {
 			return view('bitpages.show', compact('event'));
 		}
 
 		abort(404, 'Event not found');
 	}
 
-	public function edit($id)
+	public function edit($id, SupabaseService $supabase)
 	{
-		$firebaseUrl = "https://firestore.googleapis.com/v1/projects/project_id/databases/(default)/documents/events/{$id}";
+		$event = $supabase->getEventById($id);
 
-		$response = Http::get($firebaseUrl);
-
-		if ($response->successful()) {
-			$document = $response->json();
-
-			$event = [
-				'id' => $id,
-				'event_name' => $document['fields']['event_name']['stringValue'] ?? '',
-
-				'event_start_date' => $document['fields']['event_start_date']['stringValue'] ?? '',
-
-				'event_end_date' => $document['fields']['event_end_date']['stringValue'] ?? '',
-
-				'image_url' => $document['fields']['image_url']['stringValue'] ?? '',
-
-				'event_description' => $document['fields']['event_description']['stringValue'] ?? '',
-			];
-
+		if ($event) {
 			return view('bitpages.edit', compact('event'));
 		}
 
 		abort(404, 'Event not found');
 	}
 
-	public function update(Request $request, $id)
+	public function update(Request $request, $id, SupabaseService $supabase)
 	{
-		// validate all inputs
-		// validate all inputs
-		$validator = Validator::make($request->all(), [
-			'event_name' => 'required|string|max:255',
-			'event_start_date' => 'required|date|after_or_equal:today',
-			'event_end_date' => 'required|date|after:event_start_date',
-			'image_url' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048',
-			'event_description' => 'required|string',
+		$request->validate([
+			'event_name' => 'required',
+			'event_start_date' => 'required|date',
+			'event_end_date' => 'required|date',
+			'event_description' => 'required',
+			'event_image' => 'required|image|max:2048', 
 		]);
 
-		// upload image to public folder
-		if ($request->hasFile('image_url')) {
-			$imagePath = $request->file('image_url')->store('events', 'public');
-			$imageUrl = asset("storage/{$imagePath}");
-		}
+		$existingEvent = $supabase->getEventById($id);
 
-		$firebaseUrl = "https://firestore.googleapis.com/v1/projects/project_id/databases/(default)/documents/events/{$id}?updateMask.fieldPaths=event_name&updateMask.fieldPaths=event_start_date&updateMask.fieldPaths=event_end_date&updateMask.fieldPaths=event_description&updateMask.fieldPaths=image_url";
-
-		// prepare event data
+		// Prepare the data for updating
 		$eventData = [
-			'fields' => [
-				'event_name' => ['stringValue' => $request->event_name],
-				'event_start_date' => ['stringValue' => $request->event_start_date],
-				'event_end_date' => ['stringValue' => $request->event_end_date],
-				'image_url' => ['stringValue' => $imageUrl],
-				'event_description' => ['stringValue' => $request->event_description],
-			]
+			'event_name' => $request->event_name,
+			'event_start_date' => $request->event_start_date,
+			'event_end_date' => $request->event_end_date,
+			'event_description' => $request->event_description,
 		];
 
-		// send to firebase
-		$response = Http::patch($firebaseUrl, $eventData);
+		// Checking if a new image is uploaded
+		if ($request->hasFile('event_image')) {
+			$file = $request->file('event_image');
+			$fileName = time() . '_' . $file->getClientOriginalName();
+			$supabase->uploadImage($file->getPathname(), $fileName);
 
-		if ($response->successful()) {
-			return redirect()->route('event.index')->with('success', 'Event updated successfully!');
-
+			$publicUrl = $supabase->getPublicUrl($fileName);
+			$eventData['event_image'] = $publicUrl;
 		} else {
-			return redirect()->back()->with('error', 'Failed to update event.');
+			$eventData['event_image'] = $existingEvent['event_image'];
 		}
+
+		// Updating the event in Supabase DB
+		$supabase->updateEvent($id, $eventData);
+
+		return redirect()->route('event.index')->with('success', 'Event updated successfully!');
 	}
 
-	public function destroy($id)
+	public function destroy($id, SupabaseService $supabase)
 	{
-		$firebaseUrl = "https://firestore.googleapis.com/v1/projects/project_id/databases/(default)/documents/events/{$id}";
-
-		$response = Http::delete($firebaseUrl);
-
-		if ($response->successful()) {
+		$event = $supabase->getEventById($id);
+		
+		if ($event) {
+			// Deleting the event from Supabase
+			$supabase->deleteEvent($id);
 			return redirect()->route('event.index')->with('success', 'Event deleted successfully.');
 		}
-
-		return redirect()->route('event.index')->with('error', 'Failed to delete event.');
+		
+		abort(404, 'Event not found');
 	}
 }

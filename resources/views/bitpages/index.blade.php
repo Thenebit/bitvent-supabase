@@ -1,7 +1,6 @@
 @extends('layouts.events')
 
 @section('content')
-
 <div class="container mt-4">
     <h2 class="text-center">{{ __('Events List') }}</h2>
 

@@ -6,7 +6,7 @@
         <div class="row no-gutters">
             <div class="col-md-6">
                 <div class="image-container">
-                    <img src="{{ $event['image_url'] }}" class="card-img" alt="{{ $event['event_name'] }}">
+                    <img src="{{ $event['event_image'] }}" class="card-img" alt="{{ $event['event_name'] }}">
                 </div>
             </div>
             <div class="col-md-6">

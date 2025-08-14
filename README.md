@@ -1,7 +1,7 @@
-# Events Listing App with Laravel and Firebase (Firestore)
+# Events Listing App with Laravel and Supabase (Storage)
 
-This is a event listing web application built with **Laravel** as the backend and **Google Firebase Firestore** as the database. 
-The app allows users to create, view, update, and delete event records while leveraging Firebase's real-time NoSQL capabilities.
+This is a event listing web application built with **Laravel** as the backend and **Supabase Storage** as the database. 
+The app allows users to create, view, update, and delete event records while leveraging Supabase capabilities.
 
 ## 🔥 Features
 
@@ -22,7 +22,7 @@ The app allows users to create, view, update, and delete event records while lev
 ## 🛠 Tech Stack
 
 - **Laravel 12** (PHP Framework)
-- **Firebase Firestore** (Database)
+- **Supabase Storage** (Database)
 - **GuzzleHTTP** (for making REST API calls to Firestore)
 - **Bootstrap** (for simple UI styling)
 
@@ -58,10 +58,6 @@ The app allows users to create, view, update, and delete event records while lev
     Enable Firestore Database (in test mode for dev)
 
     Go to Project Settings > General > Web API Key and copy it
-
-**Firebase configuration in project**
-Replace {project_id} and {collections} with yours
-$firebaseUrl = "https://firestore.googleapis.com/v1/projects/{project_id}/databases/(default)/{collections}";
 
 ## License
 This project is licensed under the MIT License. See the LICENSE file for details.
